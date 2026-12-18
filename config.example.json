@@ -1,0 +1,19 @@
+{
+  "email": "seu-email@exemplo.com",
+  "senha": "",
+  "urlServico": "https://prenotami.esteri.it/Services/Booking/COLOQUE_O_NUMERO_AQUI",
+  "horaAbertura": "16:00",
+  "comecarMinutosAntes": 3,
+  "pararAposMinutos": 40,
+  "intervaloMinSegundos": 5,
+  "intervaloMaxSegundos": 9,
+  "notas": "",
+  "marcarPrivacidade": true,
+  "imap": {
+    "host": "imap.gmail.com",
+    "porta": 993,
+    "usuario": "seu-email@gmail.com",
+    "senha": "",
+    "remetente": "esteri.it"
+  }
+}

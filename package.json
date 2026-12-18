@@ -1,0 +1,15 @@
+{
+  "name": "agendador-passaporte-italiano",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Robô para agendar passaporte italiano no Prenot@Mi, com interface local",
+  "scripts": {
+    "start": "node servidor.js",
+    "robo": "node agendador.js",
+    "testar-email": "node codigo-email.js"
+  },
+  "dependencies": {
+    "imapflow": "^1.0.170",
+    "playwright": "^1.49.0"
+  }
+}

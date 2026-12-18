@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agendador do passaporte italiano</title>
+<style>
+  :root { --verde:#0b7a3e; --vermelho:#c8102e; --cinza:#f3f4f6; --borda:#d1d5db; --texto:#111827; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color:var(--texto); background:#fafafa; }
+  header { background:linear-gradient(90deg,var(--verde) 0 33%, #fff 33% 66%, var(--vermelho) 66%); height:6px; }
+  main { max-width:880px; margin:0 auto; padding:24px 20px 48px; }
+  h1 { font-size:24px; margin:8px 0 4px; }
+  .sub { color:#4b5563; margin:0 0 20px; }
+  .grade { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .cartao { background:#fff; border:1px solid var(--borda); border-radius:12px; padding:18px; }
+  .cartao h2 { font-size:16px; margin:0 0 12px; }
+  label { display:block; font-size:13px; color:#374151; margin:10px 0 4px; }
+  input, textarea { width:100%; padding:9px 10px; border:1px solid var(--borda); border-radius:8px; font:inherit; }
+  textarea { min-height:60px; }
+  .linha { display:flex; gap:10px; }
+  .linha > div { flex:1; }
+  .ajuda { font-size:12px; color:#6b7280; margin-top:4px; }
+  .acoes { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:20px 0 12px; }
+  button { border:0; border-radius:10px; padding:11px 18px; font-weight:600; font-size:15px; font-family:inherit; cursor:pointer; background:var(--cinza); color:var(--texto); }
+  button.play { background:var(--verde); color:#fff; font-size:17px; padding:13px 26px; }
+  button.parar { background:var(--vermelho); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .status { margin-left:auto; font-weight:600; }
+  .status.on { color:var(--verde); }
+  .chave { display:flex; align-items:center; gap:8px; margin:8px 0 0; font-size:14px; }
+  .chave input { width:auto; }
+  pre { background:#0f172a; color:#e2e8f0; border-radius:12px; padding:14px; height:300px; overflow:auto; font:12.5px/1.5 ui-monospace, Menlo, monospace; white-space:pre-wrap; margin:0; }
+  @media (max-width:720px){ .grade{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<header></header>
+<main>
+  <h1>Agendador do passaporte italiano</h1>
+  <p class="sub">Preencha os dados, salve e aperte play. O robô espera a abertura, escolhe a primeira data livre, lê o código no seu e-mail e confirma. Se aparecer CAPTCHA, resolva na janela do Chrome.</p>
+
+  <div class="grade">
+    <section class="cartao">
+      <h2>Prenot@Mi</h2>
+      <label>E-mail da conta</label><input id="email" type="email">
+      <label>Senha</label><input id="senha" type="password">
+      <label>Link do serviço de passaporte</label><input id="urlServico" placeholder="https://prenotami.esteri.it/Services/Booking/1234">
+      <div class="ajuda">Aba Prenota, botão direito em PRENOTA na linha do passaporte, copiar link.</div>
+      <label>Observações no formulário (opcional)</label><textarea id="notas" placeholder="Ex.: passaporte do menor Fulano, nascido em ..."></textarea>
+    </section>
+
+    <section class="cartao">
+      <h2>E-mail que recebe o código</h2>
+      <label>E-mail (Gmail)</label><input id="imapUsuario" type="email">
+      <label>Senha de app</label><input id="imapSenha" type="password">
+      <div class="ajuda">Crie em myaccount.google.com/apppasswords (precisa da verificação em duas etapas).</div>
+      <label>Servidor IMAP</label><input id="imapHost">
+
+      <h2 style="margin-top:18px">Horário</h2>
+      <div class="linha">
+        <div><label>Abertura</label><input id="horaAbertura" type="time"></div>
+        <div><label>Começar (min antes)</label><input id="comecarMinutosAntes" type="number" min="0"></div>
+        <div><label>Desistir (min depois)</label><input id="pararAposMinutos" type="number" min="1"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="acoes">
+    <button onclick="salvar()">Salvar dados</button>
+    <button onclick="testarEmail()">Testar e-mail</button>
+    <button class="play" id="bPlay" onclick="iniciar(false)">▶ Play (esperar abertura)</button>
+    <button id="bAgora" onclick="iniciar(true)">Tentar agora</button>
+    <button class="parar" id="bParar" onclick="post('/api/parar')">■ Parar</button>
+    <span class="status" id="status">Parado</span>
+  </div>
+  <label class="chave"><input type="checkbox" id="semanal" onchange="semanal(this.checked)"> Rodar sozinho toda segunda-feira (o Mac precisa estar ligado e acordado)</label>
+
+  <h2 style="font-size:16px;margin:24px 0 8px">O que o robô está fazendo</h2>
+  <pre id="log"></pre>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const post = (url, corpo) => fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo || {}) }).then(r => r.json());
+let base = {};
+
+function coletar() {
+  return { ...base,
+    email: $('email').value.trim(), senha: $('senha').value, urlServico: $('urlServico').value.trim(), notas: $('notas').value,
+    horaAbertura: $('horaAbertura').value || '16:00',
+    comecarMinutosAntes: Number($('comecarMinutosAntes').value || 3), pararAposMinutos: Number($('pararAposMinutos').value || 40),
+    imap: { ...(base.imap || {}), usuario: $('imapUsuario').value.trim(), senha: $('imapSenha').value, host: $('imapHost').value.trim() || 'imap.gmail.com' },
+  };
+}
+async function salvar() {
+  const c = coletar();
+  if (!c.email || !c.urlServico.includes('/Services/Booking/')) { alert('Preencha o e-mail e o link do serviço (deve ter /Services/Booking/).'); return false; }
+  await post('/api/config', c); base = c; return true;
+}
+async function iniciar(agora) { if (await salvar()) { await post('/api/iniciar', { agora }); atualizar(); } }
+async function testarEmail() { if (await salvar()) post('/api/testar-email'); }
+async function semanal(ativar) { if (ativar && !(await salvar())) { $('semanal').checked = false; return; } await post('/api/semanal', { ativar }); }
+
+async function atualizar() {
+  const e = await fetch('/api/estado').then(r => r.json());
+  $('status').textContent = e.rodando ? '● Rodando' : 'Parado';
+  $('status').className = 'status' + (e.rodando ? ' on' : '');
+  $('bPlay').disabled = $('bAgora').disabled = e.rodando; $('bParar').disabled = !e.rodando;
+  $('semanal').checked = e.semanal;
+  return e;
+}
+atualizar().then((e) => {
+  base = e.config; const c = e.config;
+  $('email').value = c.email && !c.email.includes('exemplo') ? c.email : '';
+  $('senha').value = c.senha || ''; $('urlServico').value = c.urlServico.includes('COLOQUE') ? '' : c.urlServico;
+  $('notas').value = c.notas || ''; $('horaAbertura').value = c.horaAbertura;
+  $('comecarMinutosAntes').value = c.comecarMinutosAntes; $('pararAposMinutos').value = c.pararAposMinutos;
+  $('imapUsuario').value = c.imap.usuario.includes('seu-email') ? '' : c.imap.usuario;
+  $('imapSenha').value = c.imap.senha || ''; $('imapHost').value = c.imap.host;
+});
+setInterval(atualizar, 3000);
+const fonte = new EventSource('/api/log');
+fonte.onmessage = (ev) => { const p = $('log'); p.textContent += JSON.parse(ev.data) + '\n'; p.scrollTop = p.scrollHeight; };
+</script>
+</body>
+</html>
