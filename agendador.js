@@ -29,12 +29,26 @@ const AGORA = process.argv.includes('--agora');
 
 const BASE = 'https://prenotami.esteri.it';
 const TEXTOS_SEM_VAGA = [
-  'esauriti',                      // "i posti disponibili per il servizio scelto sono esauriti"
-  'non ci sono date disponibili',  // "Al momento non ci sono date disponibili"
-  'sold out',
+  // italiano
+  'esauriti',                        // "i posti disponibili per il servizio scelto sono esauriti"
+  'non ci sono date disponibili',    // "Al momento non ci sono date disponibili per il servizio richiesto"
+  'riprovare domani',
+  // inglês
+  'currently booked',                // "Sorry, all appointments for this service are currently booked"
+  'check again tomorrow',
   'no dates available',
   'fully booked',
+  'sold out',
+  // português
+  'esgotad',
+  'não há datas disponíveis',
+  'nao ha datas disponiveis',
+  'no momento não há',
+  'tente novamente amanhã',
 ];
+
+// Formato aceito para o link do serviço
+const FORMATO_LINK = /^https:\/\/prenotami\.esteri\.it\/Services\/Booking\/\d+\/?$/i;
 
 const log = (...a) => console.log(new Date().toLocaleTimeString('pt-BR'), '-', ...a);
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -88,6 +102,26 @@ async function fazerLogin(page) {
 async function semVaga(page) {
   const corpo = (await page.locator('body').innerText().catch(() => '')).toLowerCase();
   return TEXTOS_SEM_VAGA.some((t) => corpo.includes(t));
+}
+
+// Tira e-mails, números longos e nomes depois de "Benvenuto/Welcome" antes de ir para o log.
+function semDadosPessoais(texto) {
+  return texto
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[e-mail]')
+    .replace(/\d{5,}/g, '[número]')
+    .replace(/(benvenut[oa]|welcome|bem-vind[oa])[^\n.]*/gi, '$1 [nome]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
+}
+
+// Texto do aviso aberto (janela modal, alerta) para entender uma página inesperada.
+async function textoDoAviso(page) {
+  const aviso = page.locator('.modal.show, .modal.in, .jconfirm-box, [role="dialog"]:visible, [role="alertdialog"]:visible, .alert:visible, .swal2-popup, .toast.show').first();
+  let t = '';
+  if (await aviso.count()) t = await aviso.innerText().catch(() => '');
+  if (!t) t = await page.locator('main, #main, .container, body').first().innerText().catch(() => '');
+  return semDadosPessoais(t || '(sem texto)');
 }
 
 async function voltouParaLogin(page) {
@@ -177,6 +211,10 @@ async function agendarSozinho(page) {
 }
 
 (async () => {
+  if (!FORMATO_LINK.test(String(cfg.urlServico || '').trim())) {
+    log('Link do serviço inválido. Use o link do botão PRENOTA do passaporte, no formato https://prenotami.esteri.it/Services/Booking/1234');
+    process.exit(2);
+  }
   const contexto = await chromium.launchPersistentContext(path.join(DIR, 'perfil'), {
     channel: 'chrome',          // usa o Google Chrome instalado no Mac
     headless: false,
@@ -236,7 +274,8 @@ async function agendarSozinho(page) {
         log('A janela fica aberta. Feche o terminal (Ctrl+C) quando quiser.');
         await new Promise(() => {}); // não fecha a janela
       } else {
-        log(`Tentativa ${tentativa}: página inesperada (${page.url()}). Tentando de novo.`);
+        // Não trata como "sem vaga": pode ser link errado ou aviso novo do site.
+        log(`Tentativa ${tentativa}: página inesperada (${page.url().split('?')[0]}). Aviso na tela: "${await textoDoAviso(page)}"`);
       }
     } catch (e) {
       log(`Tentativa ${tentativa}: erro ${e.message.split('\n')[0]}`);

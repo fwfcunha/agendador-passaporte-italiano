@@ -8,7 +8,11 @@ const { spawn, execFile } = require('child_process');
 const DIR = __dirname;
 const PORTA = 4321;
 const CONFIG = path.join(DIR, 'config.json');
-const LOG = path.join(DIR, 'agendador.log');
+// O macOS não deixa tarefas agendadas (launchd) lerem Documentos, Mesa e Downloads.
+// Por isso o modo de segunda roda de uma cópia em ~/Library/Application Support.
+const PASTA_SEMANAL = path.join(os.homedir(), 'Library/Application Support/AgendadorPassaporte');
+const LOG = path.join(PASTA_SEMANAL, 'agendador.log');
+const FORMATO_LINK = /^https:\/\/prenotami\.esteri\.it\/Services\/Booking\/\d+\/?$/i;
 const PLIST = path.join(os.homedir(), 'Library/LaunchAgents/com.agendador.passaporte.plist');
 
 let robo = null;          // processo do robô rodando pela interface
@@ -55,10 +59,25 @@ function iniciar(agora) {
   return true;
 }
 
+// Copia código, dependências, dados e login salvos para a pasta do modo semanal.
+function sincronizarPastaSemanal() {
+  fs.mkdirSync(PASTA_SEMANAL, { recursive: true });
+  for (const item of ['agendador.js', 'codigo-email.js', 'config.json', 'config.example.json', 'package.json', 'node_modules', 'perfil']) {
+    const origem = path.join(DIR, item);
+    if (!fs.existsSync(origem)) continue;
+    fs.cpSync(origem, path.join(PASTA_SEMANAL, item), {
+      recursive: true, force: true, dereference: true,
+      // arquivos de trava do Chrome não podem ser copiados com ele aberto
+      filter: (f) => !/Singleton(Lock|Socket|Cookie)$/.test(f),
+    });
+  }
+}
+
 function agendamentoSemanal(ativar) {
   return new Promise((ok) => {
     execFile('launchctl', ['unload', PLIST], () => {
       if (!ativar) { fs.rmSync(PLIST, { force: true }); return ok(); }
+      try { sincronizarPastaSemanal(); } catch (e) { registrar('⚠ Falha ao copiar para a pasta do modo de segunda: ' + e.message); return ok(); }
       const c = lerConfig();
       const [h, m] = c.horaAbertura.split(':').map(Number);
       const inicio = new Date(2000, 0, 1, h, m - 10);
@@ -67,8 +86,8 @@ function agendamentoSemanal(ativar) {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>com.agendador.passaporte</string>
-  <key>ProgramArguments</key><array><string>${process.execPath}</string><string>${path.join(DIR, 'agendador.js')}</string></array>
-  <key>WorkingDirectory</key><string>${DIR}</string>
+  <key>ProgramArguments</key><array><string>${process.execPath}</string><string>${path.join(PASTA_SEMANAL, 'agendador.js')}</string></array>
+  <key>WorkingDirectory</key><string>${PASTA_SEMANAL}</string>
   <key>StartCalendarInterval</key><dict>
     <key>Weekday</key><integer>1</integer>
     <key>Hour</key><integer>${inicio.getHours()}</integer>
@@ -93,7 +112,15 @@ const servidor = http.createServer(async (req, res) => {
       return responder(res, 200, { config: lerConfig(), rodando: !!robo, semanal: fs.existsSync(PLIST) });
     }
     if (req.method === 'POST' && url === '/api/config') {
-      fs.writeFileSync(CONFIG, JSON.stringify(await corpoJson(req), null, 2));
+      const novo = await corpoJson(req);
+      novo.urlServico = String(novo.urlServico || '').trim();
+      if (!FORMATO_LINK.test(novo.urlServico)) {
+        return responder(res, 400, { erro: 'O link do serviço precisa ser o do botão PRENOTA do passaporte, no formato https://prenotami.esteri.it/Services/Booking/1234. O link https://prenotami.esteri.it/Services é a lista de serviços e não serve.' });
+      }
+      fs.writeFileSync(CONFIG, JSON.stringify(novo, null, 2));
+      if (fs.existsSync(PLIST)) {
+        try { sincronizarPastaSemanal(); } catch (e) { registrar('⚠ Dados salvos, mas não copiei para o modo de segunda: ' + e.message); }
+      }
       registrar('✔ Dados salvos.');
       return responder(res, 200, { ok: true });
     }
@@ -130,6 +157,11 @@ const servidor = http.createServer(async (req, res) => {
     responder(res, 500, { erro: e.message });
   }
 });
+
+// mantém a cópia do modo semanal igual à versão atual (depois de atualizar o código)
+if (fs.existsSync(PLIST)) {
+  agendamentoSemanal(true).then(() => registrar('✔ Modo de segunda atualizado com esta versão.'));
+}
 
 // mostra também o que o robô escreveu quando rodou sozinho na segunda
 if (fs.existsSync(LOG)) registrar(fs.readFileSync(LOG, 'utf8').split('\n').slice(-40).join('\n'));

@@ -27,7 +27,24 @@ git clone https://github.com/fwfcunha/agendador-passaporte-italiano.git
    Para o Mac acordar sozinho antes, rode uma vez no Terminal:
    `sudo pmset repeat wakeorpoweron M 15:45:00`
 
+O modo de segunda roda de uma cópia em `~/Library/Application Support/AgendadorPassaporte`,
+porque o macOS não deixa tarefas agendadas abrirem arquivos em Documentos, Mesa ou Downloads.
+A tela atualiza essa cópia sozinha quando você salva os dados ou abre o `Iniciar.command`.
+O log do modo de segunda fica em `~/Library/Application Support/AgendadorPassaporte/agendador.log`
+e aparece na tela quando você abre o agendador.
+
 O que o robô faz aparece na própria tela. No fim ele salva um print `agendamento-*.png`.
+
+## Atualizar para uma versão nova
+Feche a tela (Ctrl+C no Terminal) e, na pasta do agendador, rode:
+```bash
+git pull
+npm install
+```
+Depois abra o `Iniciar.command` de novo. Seus dados (`config.json`) e o login salvo (`perfil/`)
+não são apagados, porque não fazem parte do repositório.
+Se você baixou o ZIP em vez de usar git: baixe o novo ZIP, extraia e copie para a pasta nova
+o `config.json` e a pasta `perfil` da antiga.
 
 ## Segurança
 Seus dados ficam só no seu Mac, em `config.json`, que não vai para o GitHub.

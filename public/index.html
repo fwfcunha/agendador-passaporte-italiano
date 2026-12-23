@@ -94,8 +94,14 @@ function coletar() {
 }
 async function salvar() {
   const c = coletar();
-  if (!c.email || !c.urlServico.includes('/Services/Booking/')) { alert('Preencha o e-mail e o link do serviço (deve ter /Services/Booking/).'); return false; }
-  await post('/api/config', c); base = c; return true;
+  if (!c.email) { alert('Preencha o e-mail da conta do Prenot@Mi.'); return false; }
+  if (!/^https:\/\/prenotami\.esteri\.it\/Services\/Booking\/\d+\/?$/i.test(c.urlServico)) {
+    alert('Link do serviço inválido.\n\nUse o link do botão PRENOTA na linha do passaporte, no formato:\nhttps://prenotami.esteri.it/Services/Booking/1234\n\nO link .../Services (a lista de serviços) não serve.');
+    $('urlServico').focus(); return false;
+  }
+  const r = await post('/api/config', c);
+  if (r.erro) { alert(r.erro); return false; }
+  base = c; return true;
 }
 async function iniciar(agora) { if (await salvar()) { await post('/api/iniciar', { agora }); atualizar(); } }
 async function testarEmail() { if (await salvar()) post('/api/testar-email'); }
